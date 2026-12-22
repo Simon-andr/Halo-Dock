@@ -1,7 +1,11 @@
 """Rappels et notifications affichés dans la capsule."""
+import base64
 from collections import deque
 from datetime import datetime, timedelta, date
+import math
+import queue
 import time
+import tkinter as tk
 
 
 class Notifications:
@@ -15,6 +19,114 @@ class Notifications:
         self.notice_page = 0
         self.notice_unread = False
         self.notice_error = ""
+        self.windows_notice_access = ""
+        self.windows_notice_message = ""
+        self.windows_notice_error = ""
+        self.windows_notice_service = None
+
+    def init_windows_notifications(self):
+        from notification_service import NotificationService
+        self.windows_notice_service = NotificationService()
+        # La demande d'accès WinRT part du thread de l'interface, sans attente bloquante.
+        self.windows_notice_service.start()
+
+    def poll_windows_notifications(self):
+        service = self.windows_notice_service
+        if not service:
+            return
+        while True:
+            try:
+                event = service.events.get_nowait()
+            except queue.Empty:
+                break
+            kind = event[0]
+            if kind == "access":
+                self.windows_notice_access = event[1]
+                if event[1] == "allowed":
+                    self.windows_notice_message = ""
+                    self.windows_notice_error = ""
+                elif event[1] == "denied":
+                    self.windows_notice_message = (
+                        "Accès aux notifications Windows refusé. Ouvrez Paramètres > Système > "
+                        "Notifications, activez « Accès aux notifications à partir d’autres "
+                        "applications » pour Halo Dock, puis relancez Halo Dock.")
+                    self.queue_windows_info(
+                        "Notifications Windows",
+                        "Accès refusé. Autorisez Halo Dock dans les paramètres Windows.",
+                        "inbox")
+                elif event[1] == "unspecified":
+                    self.windows_notice_message = (
+                        "Demande d’accès aux notifications Windows en attente. "
+                        "Acceptez la demande affichée par Windows.")
+                elif event[1] == "request_failed":
+                    self.windows_notice_message = (
+                        "Impossible de demander l’accès aux notifications Windows. "
+                        "Vérifiez les paramètres de notifications de Windows.")
+                elif event[1] == "error":
+                    self.windows_notice_message = (
+                        "Notifications Windows indisponibles pour le moment. "
+                        "Vérifiez les paramètres de notifications de Windows.")
+                else:
+                    self.windows_notice_message = (
+                        "Notifications Windows indisponibles. Installez les dépendances avec : "
+                        "python -m pip install -r requirements.txt")
+                    self.queue_windows_info(
+                        "Notifications Windows",
+                        "Indisponibles. Installez les dépendances winrt.",
+                        "inbox")
+            elif kind == "added":
+                self.queue_windows_notification(event[1])
+            elif kind == "removed":
+                self.drop_windows_notification(event[1])
+            elif kind == "error":
+                self.windows_notice_error = (
+                    "Lecture des notifications Windows impossible." if event[1] else "")
+
+    def queue_windows_notification(self, notice):
+        photo = None
+        logo = notice.get("logo")
+        if logo:
+            try:
+                photo = tk.PhotoImage(data=base64.b64encode(logo))
+                # get_logo peut renvoyer un grand PNG (souvent 300 px) : réduire sans dépendance.
+                factor = max(1, math.ceil(max(photo.width(), photo.height()) / 32))
+                if factor > 1:
+                    photo = photo.subsample(factor, factor)
+            except (tk.TclError, ValueError, TypeError):
+                photo = None
+        entry = {"kind": "windows", "id": notice["id"],
+                 "title": notice.get("title", ""), "detail": notice.get("body", ""),
+                 "app": notice.get("app") or "Application", "photo": photo,
+                 "target": None, "duration": 5, "at": ""}
+        # Jamais ajouté à notice_history ni au fichier organizer.json.
+        self.notice_queue.append(entry)
+
+    def queue_windows_info(self, title, detail, target):
+        self.notice_queue.append({"title": title, "detail": detail, "target": target,
+                                  "at": "", "duration": 10})
+
+    def drop_windows_notification(self, notification_id):
+        notice = self.current_notice
+        if notice and notice.get("kind") == "windows" and notice.get("id") == notification_id:
+            if self.mode == "notice":
+                self.dismiss_notice(remove=False)
+            else:
+                self.current_notice = None
+        self.notice_queue = deque(
+            item for item in self.notice_queue
+            if not (item.get("kind") == "windows" and item.get("id") == notification_id))
+
+    def windows_notice_status(self):
+        if self.windows_notice_access not in ("", "allowed"):
+            return self.windows_notice_message
+        return self.windows_notice_error
+
+    def windows_notice_color(self):
+        if self.windows_notice_access == "unspecified":
+            return "#ff9f0a"
+        if self.windows_notice_access not in ("", "allowed") or self.windows_notice_error:
+            return "#ff6969"
+        return "#a1a1a6"
 
     def notify(self, title, detail, target=None, key=None):
         if key and key in self.notice_seen:
@@ -67,11 +179,11 @@ class Notifications:
                 if rx <= x < rx+self.w and ry <= y < ry+self.h:
                     self.notice_until = now + 2
                 else:
-                    self.dismiss_notice()
+                    self.dismiss_notice(remove=False)
         if (self.notice_queue and not self.current_notice and not self.expanded
                 and self.mode == "home" and not self.drag):
             self.current_notice = self.notice_queue.popleft()
-            self.notice_until = now + 10
+            self.notice_until = now + self.current_notice.get("duration", 10)
             self.show_panel("notice")
 
     def draw_notice(self):
@@ -81,6 +193,9 @@ class Notifications:
         self.label(26, 22, "Notification", 10, "#a1a1a6", "w", True)
         self.label(450, 22, "×", 16, "#a1a1a6")
         self.actions.append((430, 3, 474, 40, "notice:dismiss"))
+        if notice.get("kind") == "windows":
+            self.draw_windows_notice(notice)
+            return
         self.roundrect(24, 44, 432, 70, 18, "#1c1c1e")
         self.label(42, 63, self.fit(notice["title"], 392, 12, True), 12, "#ffffff", "w", True)
         self.label(42, 91, self.fit(notice["detail"].replace("\n", " "), 390, 10),
@@ -90,29 +205,61 @@ class Notifications:
         else:
             self.button(160, 126, 160, 32, "Fermer", "notice:dismiss")
 
+    def draw_windows_notice(self, notice):
+        c = self.canvas
+        self.roundrect(24, 44, 432, 78, 18, "#1c1c1e")
+        photo = notice.get("photo")
+        if photo is not None:
+            c.create_image(56, 83, image=photo)
+        else:
+            self.roundrect(40, 67, 32, 32, 9, "#2c2c2e")
+            self.label(56, 83, (notice.get("app") or "?")[:1].upper(), 12, "#ffffff", bold=True)
+        app = self.fit(notice.get("app") or "Application", 354, 9, True)
+        title = self.fit(notice.get("title") or notice.get("app") or "Notification", 354, 12, True)
+        body = " ".join((notice.get("detail") or "").split())
+        body = self.fit(body or "Notification sans texte", 354, 10)
+        self.label(84, 59, app, 9, "#a1a1a6", "w", True)
+        self.label(84, 78, title, 12, "#ffffff", "w", True)
+        self.label(84, 98, body, 10, "#a1a1a6", "w")
+        self.button(160, 130, 160, 32, "Fermer", "notice:dismiss")
+
     def draw_inbox(self):
         self.panel_header("Notifications")
         self.button(208, 7, 144, 29, "Tout effacer", "notice:clear")
         self.button(368, 7, 96, 29, "Aperçu", "notice:demo")
         history = self.notice_history
         self.notice_page = min(self.notice_page, max(0, (len(history)-1)//5))
+        message = self.windows_notice_status()
         if not history:
-            self.label(240, 150, "Aucune notification", 12, "#a1a1a6")
+            if message:
+                self.canvas.create_text(240, 150, text=message, width=408,
+                                        fill=self.windows_notice_color(),
+                                        font=self.ui_font(10), justify="center")
+            else:
+                self.label(240, 150, "Aucune notification", 12, "#a1a1a6")
         for index, notice in enumerate(history[self.notice_page*5:self.notice_page*5+5]):
             y = 68 + index*48
             self.roundrect(24, y-18, 432, 40, 16, "#1c1c1e")
             self.label(38, y-6, self.fit(notice["title"], 370, 10, True), 10, "#ffffff", "w", True)
             self.label(38, y+10, self.fit(notice["detail"], 390, 9), 9, "#a1a1a6", "w")
             self.actions.append((24, y-18, 456, y+22, f"notice:history:{self.notice_page*5+index}"))
-        if len(history) > 5:
+        if len(history) > 5 and not message:
             self.button(150, 300, 42, 28, "‹", "notice:prev")
             self.label(240, 314, f"{self.notice_page+1}/{(len(history)+4)//5}", 9, "#a1a1a6")
             self.button(288, 300, 42, 28, "›", "notice:next")
-        if self.notice_error:
+        if message:
+            self.canvas.create_text(240, 318, text=message, width=408,
+                                    fill=self.windows_notice_color(),
+                                    font=self.ui_font(9), justify="center")
+        elif self.notice_error:
             self.label(240, 338, self.fit(self.notice_error, 420, 9), 9, "#ff6969")
 
-    def dismiss_notice(self):
+    def dismiss_notice(self, remove=True):
+        notice = self.current_notice
         self.current_notice = None
+        if (remove and notice and notice.get("kind") == "windows"
+                and self.windows_notice_service):
+            self.windows_notice_service.remove(notice["id"])
         self.show_panel("home")
         self.collapse()
 

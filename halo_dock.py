@@ -235,6 +235,7 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
         self.init_organizer()
         self.init_google()
         self.init_notifications()
+        self.init_windows_notifications()
         self.native_badge = None
         try:
             from native_badge import NativeBadge
@@ -660,6 +661,7 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
             self.root.lift()
             self.audio_focus.alarm_duck()
             self.alarm.start()
+        self.poll_windows_notifications()
         self.poll_notifications()
         self.poll_google_auto()
         media_visible = self.media.visible
@@ -668,7 +670,8 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
             if self.mode == "home":
                 self.position()
         state = (self.media.state, media_visible, self.expanded, self.mode, self.remaining(),
-                 self.finished, self.audio_focus.target, self.audio_focus.duck_active, self.notice_unread)
+                 self.finished, self.audio_focus.target, self.audio_focus.duck_active,
+                 self.notice_unread, self.windows_notice_access, self.windows_notice_error)
         if state != self.last_tick_state:
             self.draw()
             self.last_tick_state = state
@@ -688,6 +691,8 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
         if self.native_badge:
             self.native_badge.close()
         self.audio_focus.close()
+        if self.windows_notice_service:
+            self.windows_notice_service.stop()
         self.media.close()
         self.root.destroy()
 

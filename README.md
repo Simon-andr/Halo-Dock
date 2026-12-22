@@ -27,6 +27,12 @@ Le fichier `Lancer Halo Dock.bat` permet aussi de démarrer la capsule.
 - Les notes sont enregistrées avec le bouton prévu ou en quittant leur vue.
 - La cloche ouvre l’historique des notifications. Halo Dock affiche un rappel cinq minutes avant un événement et à 9 h le jour d’échéance d’une tâche. Les événements sans heure sont rappelés à 9 h. Halo Dock doit être ouvert pour afficher ces rappels.
 
+## Notifications Windows
+
+Halo Dock lit les notifications toast des autres applications avec `UserNotificationListener` (paquets `winrt-*` de `requirements.txt`). Au démarrage, Windows demande l’accès ; s’il est refusé, activez « Accès aux notifications à partir d’autres applications » pour Halo Dock dans Paramètres > Système > Notifications, puis relancez Halo Dock. Un éventuel paquet MSIX doit déclarer `<uap3:Capability Name="userNotificationListener"/>`.
+
+Les nouvelles notifications s’affichent cinq secondes dans la capsule avec le logo, le nom de l’application, le titre et le corps, puis les suivantes sont présentées à tour de rôle. Celles déjà présentes au lancement sont ignorées. « Fermer » ou × retire la notification de Windows ; la fermeture automatique après cinq secondes ne fait que masquer la capsule. Le contenu des notifications n’est ni enregistré ni journalisé.
+
 ## Google Agenda
 
 1. Installez les dépendances avec `python -m pip install -r requirements-google.txt`.
