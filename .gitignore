@@ -4,6 +4,8 @@ __pycache__/
 build/
 dist/
 build-exe.log
+build-installer.log
+installer/
 Halo Dock.spec
 client_secret*.json
 google_credentials.json

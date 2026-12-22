@@ -19,6 +19,8 @@ from notifications import Notifications
 from alarm_sound import AlarmSound
 from timer_badge import badge_png
 from dock_shortcut import DockShortcut
+import localization
+from localization import tr
 
 
 BG = "#000000"
@@ -252,12 +254,8 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
         except (OSError, AttributeError, ImportError, ValueError, TypeError, ctypes.ArgumentError):
             pass
         self.menu = tk.Menu(self.root, tearoff=False)
-        self.menu.add_command(label="Minuteur personnalisé", command=self.custom_timer)
-        self.menu.add_command(label="Annuler le minuteur", command=self.cancel_timer)
-        self.menu.add_command(label="Diagnostic musique", command=self.music_diagnostic)
-        self.menu.add_command(label="Masquer Halo Dock · Ctrl+Alt+H", command=self.toggle_dock)
-        self.menu.add_separator()
-        self.menu.add_command(label="Quitter Halo Dock", command=self.close)
+        self.language_menu = None
+        self.build_menu()
         self.canvas.bind("<Enter>", self.enter)
         self.canvas.bind("<Leave>", self.leave)
         self.canvas.bind("<Motion>", self.motion)
@@ -271,6 +269,32 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
             self.root.after(500, lambda: self.start_google_job("google_sync", automatic=True)
                             if not self.google_busy and self.google.token_file.exists() else None)
         self.tick()
+
+    def build_menu(self):
+        self.menu.delete(0, "end")
+        if self.language_menu:
+            self.language_menu.destroy()
+        self.menu.add_command(label=tr("Minuteur personnalisé"), command=self.custom_timer)
+        self.menu.add_command(label=tr("Annuler le minuteur"), command=self.cancel_timer)
+        self.menu.add_command(label=tr("Diagnostic musique"), command=self.music_diagnostic)
+        self.menu.add_command(label=tr("Masquer Halo Dock · Ctrl+Alt+H"), command=self.toggle_dock)
+        self.language_menu = tk.Menu(self.menu, tearoff=False)
+        self.language_menu.add_command(label="Français", command=lambda: self.change_language("fr"))
+        self.language_menu.add_command(label="English", command=lambda: self.change_language("en"))
+        self.menu.add_cascade(label="Langue / Language", menu=self.language_menu)
+        self.menu.add_separator()
+        self.menu.add_command(label=tr("Quitter Halo Dock"), command=self.close)
+
+    def change_language(self, language):
+        try:
+            localization.set_language(language)
+        except OSError:
+            from tkinter import messagebox
+            messagebox.showerror("Halo Dock", "Impossible d’enregistrer la langue. / Unable to save the language.", parent=self.root)
+            return
+        self.build_menu()
+        self.position()
+        self.draw()
 
     def position(self):
         heights = {"home": 294, "volume": 294, "timer": 310, "dial": 292,
@@ -291,7 +315,7 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
     def toggle_dock(self):
         if not self.shortcut_ready and not self.dock_hidden:
             from tkinter import messagebox
-            messagebox.showwarning("Raccourci indisponible", "Ctrl+Alt+H est peut-être déjà utilisé par une autre application.", parent=self.root)
+            messagebox.showwarning(tr("Raccourci indisponible"), tr("Ctrl+Alt+H est peut-être déjà utilisé par une autre application."), parent=self.root)
             return
         self.set_dock_hidden(not self.dock_hidden)
 
@@ -399,6 +423,7 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
         return self.fonts[key]
 
     def fit(self, value, width, size, bold=False):
+        value = tr(value)
         font = self.ui_font(size, bold)
         if font.measure(value) <= width:
             return value
@@ -407,7 +432,7 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
         return value.rstrip() + "…"
 
     def label(self, x, y, s, size=11, color=TEXT, anchor="center", bold=False):
-        self.canvas.create_text(x, y, text=s, fill=color, anchor=anchor,
+        self.canvas.create_text(x, y, text=tr(s), fill=color, anchor=anchor,
                                 font=self.ui_font(size, bold))
 
     def button(self, x, y, w, h, label, action, active=False):

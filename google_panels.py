@@ -6,6 +6,7 @@ import threading
 import time
 
 from google_calendar import GoogleCalendar
+from localization import tr
 
 
 class GooglePanels:
@@ -32,7 +33,7 @@ class GooglePanels:
             self.button(84, 84, 312, 34, "Connecter mon compte Google", "org:google_connect", True)
         message = self.google_status or ("Les événements sont échangés avec l’agenda principal."
                                          if connected else "Connectez votre compte pour accéder à l’agenda.")
-        self.canvas.create_text(240, 260, text="Synchronisation en cours…" if self.google_busy else message,
+        self.canvas.create_text(240, 260, text=tr("Synchronisation en cours…" if self.google_busy else message),
                                 width=420, fill="#a1a1a6", font=self.ui_font(10), justify="center")
 
     def google_action(self, action):

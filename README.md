@@ -4,6 +4,10 @@ Une capsule noire attachée au bord supérieur de Windows. Survolez-la pour affi
 
 ## Démarrage
 
+L’installateur Windows se trouve dans `installer/Halo-Dock-Setup.exe` après compilation. Il propose le français ou l’anglais, affiche la licence MIT et permet de choisir les raccourcis et le lancement à la connexion Windows.
+
+Pour le reconstruire, installez Inno Setup 6 et PyInstaller dans l’environnement du projet, puis lancez `build-installer.ps1`. Le script reconstruit aussi l’exécutable.
+
 Installez Python avec Tcl/Tk, puis ouvrez PowerShell dans ce dossier.
 
 ```powershell

@@ -4,6 +4,7 @@ from datetime import date, datetime
 import tkinter as tk
 
 from organizer_store import OrganizerStore
+import localization
 
 
 ORG_MODES = {"calendar", "tasks", "notes", "event_form", "task_form", "google"}
@@ -96,7 +97,7 @@ class OrganizerPanels:
         self.label(240, 56, f"{MONTHS[month.month-1].capitalize()} {month.year}", 13, "#ffffff", bold=True)
         self.button(32, 40, 42, 30, "‹", "org:month:-1")
         self.button(406, 40, 42, 30, "›", "org:month:1")
-        for i, day in enumerate(WEEKDAYS):
+        for i, day in enumerate(("M", "T", "W", "T", "F", "S", "S") if localization.LANGUAGE == "en" else WEEKDAYS):
             self.label(48+i*64, 82, day, 9, "#a1a1a6")
         event_days = {e["date"] for e in self.org.items("events")}
         task_days = {t.get("date") for t in self.org.items("tasks") if not t.get("done")}
