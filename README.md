@@ -15,6 +15,8 @@ Le fichier `Lancer Halo Dock.bat` permet aussi de démarrer la capsule.
 
 ## Utilisation
 
+- Appuyez sur **Ctrl+Alt+H** pour masquer ou réafficher Halo Dock avec une courte animation. Une alarme de minuteur réaffiche la capsule automatiquement.
+
 - Le titre reste visible lorsque la capsule est repliée.
 - Survolez la capsule pour afficher le titre, l’artiste et les commandes de lecture.
 - Cliquez sur le titre pour ouvrir les réglages audio. Les flèches choisissent l’application. Le premier curseur règle son volume. Le second indique la part du volume initial conservée par les autres applications. Cliquez sur « Appliquer la réduction » pour l’activer et sur « Restaurer les autres volumes » pour l’annuler.

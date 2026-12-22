@@ -5,6 +5,7 @@ import math
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import sys
 import threading
@@ -17,6 +18,7 @@ from google_panels import GooglePanels
 from notifications import Notifications
 from alarm_sound import AlarmSound
 from timer_badge import badge_png
+from dock_shortcut import DockShortcut
 
 
 BG = "#000000"
@@ -228,6 +230,12 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
         self.draw_pending = None
         self.last_tick_state = None
         self.leave_job = None
+        self.dock_hidden = False
+        self.visibility_fraction = 1.0
+        self.visibility_job = None
+        self.visibility_animating = False
+        self.shortcut_ready = False
+        self.shortcut = DockShortcut()
         from audio_focus import AudioFocus
         self.audio_focus = AudioFocus(self.root)
         self.init_panels()
@@ -247,6 +255,7 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
         self.menu.add_command(label="Minuteur personnalisé", command=self.custom_timer)
         self.menu.add_command(label="Annuler le minuteur", command=self.cancel_timer)
         self.menu.add_command(label="Diagnostic musique", command=self.music_diagnostic)
+        self.menu.add_command(label="Masquer Halo Dock · Ctrl+Alt+H", command=self.toggle_dock)
         self.menu.add_separator()
         self.menu.add_command(label="Quitter Halo Dock", command=self.close)
         self.canvas.bind("<Enter>", self.enter)
@@ -275,8 +284,51 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
         w = body_w + (48 if has_timer else 0)
         h = body_h
         x = (self.root.winfo_screenwidth() - body_w) // 2
-        self.root.geometry(f"{w}x{h}+{x}+0")
         self.w, self.h, self.body_w, self.body_h = w, h, body_w, body_h
+        if not self.dock_hidden and not self.visibility_animating:
+            self.root.geometry(f"{w}x{h}+{x}+0")
+
+    def toggle_dock(self):
+        if not self.shortcut_ready and not self.dock_hidden:
+            from tkinter import messagebox
+            messagebox.showwarning("Raccourci indisponible", "Ctrl+Alt+H est peut-être déjà utilisé par une autre application.", parent=self.root)
+            return
+        self.set_dock_hidden(not self.dock_hidden)
+
+    def set_dock_hidden(self, hidden):
+        if self.visibility_job:
+            self.root.after_cancel(self.visibility_job)
+            self.visibility_job = None
+        self.dock_hidden = hidden
+        self.visibility_animating = True
+        if self.native_badge:
+            self.native_badge.hide()
+        if not hidden:
+            self.root.deiconify()
+            self.root.lift()
+        start = self.visibility_fraction
+        target = 0.0 if hidden else 1.0
+        started = time.monotonic()
+        def animate():
+            t = min(1.0, (time.monotonic() - started) / 0.22)
+            ease = t*t*(3-2*t)
+            self.visibility_fraction = start + (target-start)*ease
+            x = (self.root.winfo_screenwidth() - self.body_w) // 2
+            height = max(1, round(self.h*self.visibility_fraction))
+            self.root.geometry(f"{self.w}x{height}+{x}+0")
+            self.root.attributes("-alpha", max(0.05, self.visibility_fraction))
+            if t < 1:
+                self.visibility_job = self.root.after(16, animate)
+            else:
+                self.visibility_job = None
+                self.visibility_animating = False
+                if hidden:
+                    self.root.withdraw()
+                    self.root.attributes("-alpha", 1.0)
+                else:
+                    self.position()
+                    self.draw()
+        animate()
 
     def enter(self, event=None):
         if event and not self.expanded and event.x >= self.body_w:
@@ -381,7 +433,7 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
         return f"{seconds//60:02d}:{seconds%60:02d}"
 
     def timer_badge(self):
-        if not self.timer_active:
+        if not self.timer_active or self.dock_hidden or self.visibility_animating:
             if self.native_badge:
                 self.native_badge.hide()
             return
@@ -645,6 +697,15 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
         self.root.after(350, self.check_leave)
 
     def tick(self):
+        while True:
+            try:
+                shortcut_event = self.shortcut.events.get_nowait()
+            except queue.Empty:
+                break
+            if shortcut_event == "ready":
+                self.shortcut_ready = True
+            elif shortcut_event == "toggle":
+                self.toggle_dock()
         if self.native_badge:
             self.native_badge.dispatch_click()
         if self.google_event:
@@ -652,17 +713,22 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
             kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
             if kernel.WaitForSingleObject(self.google_event, 0) == 0:
                 if self.mode != "alarm":
+                    if self.dock_hidden:
+                        self.set_dock_hidden(False)
                     self.show_panel("google")
                     self.root.lift()
         if self.deadline and self.remaining() == 0:
             self.deadline = None
             self.finished = True
             self.show_panel("alarm")
+            if self.dock_hidden:
+                self.set_dock_hidden(False)
             self.root.lift()
             self.audio_focus.alarm_duck()
             self.alarm.start()
         self.poll_windows_notifications()
-        self.poll_notifications()
+        if not self.dock_hidden:
+            self.poll_notifications()
         self.poll_google_auto()
         media_visible = self.media.visible
         if media_visible != self.last_media_visible:
@@ -688,6 +754,7 @@ class HaloDock(IslandPanels, OrganizerPanels, GooglePanels, Notifications):
             if self.mode == "notes":
                 return
         self.alarm.stop()
+        self.shortcut.close()
         if self.native_badge:
             self.native_badge.close()
         self.audio_focus.close()

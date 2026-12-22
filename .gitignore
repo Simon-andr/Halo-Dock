@@ -1,6 +1,10 @@
 .venv/
 __pycache__/
 *.pyc
+build/
+dist/
+build-exe.log
+Halo Dock.spec
 client_secret*.json
 google_credentials.json
 google_token.json
